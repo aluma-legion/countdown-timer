@@ -31,7 +31,8 @@
   .dial { display: block; width: 100%; height: 100%; border-radius: 19%; background: #fff; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .dial:active { cursor: grabbing; }
   .dial:focus:not(:focus-visible) { outline: none; }
-  .disc { fill: var(--disc); }
+  .elapsed { fill: var(--disc); }
+  .remaining { fill: #fff; }
   .ticks line { stroke: var(--ink); stroke-width: .7; stroke-linecap: round; }
   .ticks .major { stroke-width: 1.5; }
   .ticks text { fill: var(--ink); font-size: 9.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
@@ -58,7 +59,8 @@
   <main class="timer">
     <svg class="dial" id="dial" viewBox="-60 -60 120 120" tabindex="0" role="slider"
          aria-label="Minutes" aria-valuemin="0" aria-valuemax="60">
-      <path class="disc" id="disc"/>
+      <circle class="elapsed" r="38"/>
+      <path class="remaining" id="remaining"/>
       <g class="ticks" id="ticks"></g>
       <!-- The knob's shadow is a gradient because Safari ignores CSS shadows inside an SVG. -->
       <radialGradient id="shadow">
@@ -165,7 +167,7 @@ function tick() {
 }
 
 function wedge(fraction) {
-  const R = 38;
+  const R = 38.6;           // slightly past the colored disc, so no thin rim shows around the slice
   if (fraction <= 0) return '';
   if (fraction >= 1) return `M0 ${-R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0 ${-R}Z`;
   const a = fraction * 2 * Math.PI;
@@ -174,7 +176,7 @@ function wedge(fraction) {
 
 function render() {
   const left = timeLeft(), minutes = Math.ceil(left / MINUTE);
-  $('disc').setAttribute('d', wedge(left / MAX));
+  $('remaining').setAttribute('d', wedge(left / MAX));
   $('dial').setAttribute('aria-valuenow', minutes);
   $('dial').setAttribute('aria-valuetext', `${minutes} minutes`);
   document.title = document.body.classList.contains('done') ? "Time's up" : 'Countdown Timer';
