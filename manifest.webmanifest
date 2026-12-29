@@ -1,0 +1,12 @@
+{
+  "name": "Countdown Timer",
+  "short_name": "Timer",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#e3f5ff",
+  "theme_color": "#e3f5ff",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Countdown Timer</title>
+<meta name="theme-color" content="#e3f5ff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { --ink: #3d3b57; --bg: #e3f5ff; --case: #8dd6ff; --disc: #ff8585; }
+
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    --size: min(88vw, 100dvh - 144px, 720px);
+    display: grid; place-items: center;
+    background: var(--bg); color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .timer {
+    width: var(--size); height: var(--size);
+    padding: calc(var(--size) * .05);
+    border-radius: 22%;
+    background: var(--case);
+  }
+  .dial { display: block; width: 100%; height: 100%; border-radius: 19%; background: #fff; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .dial:active { cursor: grabbing; }
+  .dial:focus:not(:focus-visible) { outline: none; }
+  .disc { fill: var(--disc); }
+  .ticks line { stroke: var(--ink); stroke-width: .7; stroke-linecap: round; }
+  .ticks .major { stroke-width: 1.5; }
+  .ticks text { fill: var(--ink); font-size: 9.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+
+  button { font: inherit; color: inherit; border: 0; background: #fff; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+  .knob { fill: #fff; filter: drop-shadow(0 .5px 1.5px rgb(61 59 87 / .25)); }
+
+  .mute { position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  .mute svg { width: 22px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .done .timer { animation: bob .5s ease-in-out 3; }
+  @keyframes bob { 50% { transform: scale(1.03); } }
+  @media (prefers-reduced-motion: reduce) { .done .timer { animation: none; } }
+
+  @media (orientation: landscape) and (max-height: 540px) {
+    body { --size: min(90dvh, 70vw); }
+    .mute { left: auto; right: calc(14px + env(safe-area-inset-right)); translate: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="timer">
+    <svg class="dial" id="dial" viewBox="-60 -60 120 120" tabindex="0" role="slider"
+         aria-label="Minutes" aria-valuemin="0" aria-valuemax="60">
+      <path class="disc" id="disc"/>
+      <g class="ticks" id="ticks"></g>
+      <circle class="knob" r="12"/>
+    </svg>
+  </main>
+
+  <button class="mute" id="sound" aria-label="Sound" title="Sound">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path id="soundOn" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path id="soundOff" d="M16 9.500l5 5m0-5l-5 5"/></svg>
+  </button>
+  <div id="status" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const MAX = 60 * 60 * 1000, MINUTE = 60 * 1000;
+
+const store = {
+  get(key, fallback) { try { return localStorage.getItem('timer.' + key) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('timer.' + key, value); } catch {} },
+};
+
+let endAt = null;           // wall-clock end time while running, so sleep/throttling can't cause drift
+let dialed = 0;             // what the dial shows while it isn't running
+let soundEnabled = store.get('sound', 'on') === 'on';
+
+/* ---------- Sound: three soft bell notes, about 1.5 s ---------- */
+let audio;
+function unlockAudio() {    // browsers only allow sound after a user gesture
+  audio ??= new AudioContext();
+  if (audio.state !== 'running') audio.resume();
+}
+function chime(ctx) {
+  const start = ctx.currentTime + 0.03;
+  [523.25, 659.25, 783.99].forEach((freq, i) => {   // C5, E5, G5
+    const t = start + i * 0.16;
+    [[1, 0.2], [2, 0.04]].forEach(([harmonic, volume]) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = freq * harmonic;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.2);
+    });
+  });
+}
+async function playChime() {
+  if (!soundEnabled || !audio) return;
+  if (audio.state !== 'running') await audio.resume();
+  chime(audio);
+}
+
+/* ---------- Keep the screen on while running ---------- */
+let wakeLock = null;
+async function updateWakeLock() {
+  if (endAt && !wakeLock && document.visibilityState === 'visible') {
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!endAt || wakeLock) return lock.release();
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    } catch {}
+  } else if (!endAt && wakeLock) {
+    wakeLock.release();
+    wakeLock = null;
+  }
+}
+
+/* ---------- Timer ---------- */
+const timeLeft = () => endAt ? Math.max(0, endAt - Date.now()) : dialed;
+
+function show(minutes) {    // turn the disc without starting
+  dialed = Math.min(60, Math.max(0, Math.round(minutes))) * MINUTE;
+  endAt = null;
+  document.body.classList.remove('done');
+  $('status').textContent = '';
+  render();
+}
+function start() {          // at zero this simply stays stopped
+  endAt = dialed ? Date.now() + dialed : null;
+  unlockAudio();
+  updateWakeLock();
+  render();
+}
+function finish() {
+  endAt = null;
+  dialed = 0;
+  document.body.classList.add('done');
+  $('status').textContent = "Time's up";
+  playChime();
+  updateWakeLock();
+  render();
+}
+function tick() {
+  if (!endAt) return;
+  if (timeLeft() <= 0) finish(); else render();
+}
+
+function wedge(fraction) {
+  const R = 38;
+  if (fraction <= 0) return '';
+  if (fraction >= 1) return `M0 ${-R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0 ${-R}Z`;
+  const a = fraction * 2 * Math.PI;
+  return `M0 0V${-R}A${R} ${R} 0 ${fraction > 0.5 ? 1 : 0} 1 ${R * Math.sin(a)} ${-R * Math.cos(a)}Z`;
+}
+
+function render() {
+  const left = timeLeft(), minutes = Math.ceil(left / MINUTE);
+  $('disc').setAttribute('d', wedge(left / MAX));
+  $('dial').setAttribute('aria-valuenow', minutes);
+  $('dial').setAttribute('aria-valuetext', `${minutes} minutes`);
+  document.title = document.body.classList.contains('done') ? "Time's up" : 'Countdown Timer';
+}
+
+/* ---------- Dial: twist to set, let go to start ---------- */
+function pointAt(e) {
+  const r = $('dial').getBoundingClientRect();
+  const x = e.clientX - r.left - r.width / 2, y = r.top + r.height / 2 - e.clientY;
+  return {
+    minutes: ((Math.atan2(x, y) / (2 * Math.PI)) * 60 + 60) % 60,
+    onKnob: Math.hypot(x, y) < r.width * 0.1,   // too close to the center for a reliable angle
+  };
+}
+let drag = null;
+function turn(e) {
+  const { minutes, onKnob } = pointAt(e);
+  if (onKnob) return;
+  if (drag.total === undefined) {
+    // Starting just left of the top means a full hour; just right of it means zero.
+    drag.total = minutes > 59.5 ? 60 : minutes;
+  } else {
+    let delta = minutes - drag.last;
+    if (delta > 30) delta -= 60; else if (delta < -30) delta += 60;
+    drag.total += delta;    // unclamped, so the disc stops at 0 and 60 instead of wrapping
+  }
+  drag.last = minutes;
+  show(drag.total);
+}
+$('dial').addEventListener('pointerdown', e => {
+  if (e.button || drag) return;
+  $('dial').setPointerCapture(e.pointerId);
+  drag = { id: e.pointerId };
+  turn(e);
+});
+$('dial').addEventListener('pointermove', e => { if (e.pointerId === drag?.id) turn(e); });
+function endDrag(e) {
+  if (e.pointerId !== drag?.id) return;
+  const turned = drag.total !== undefined;
+  drag = null;
+  if (turned) start();      // a tap on the knob alone changes nothing
+}
+$('dial').addEventListener('pointerup', endDrag);
+$('dial').addEventListener('pointercancel', endDrag);
+
+$('dial').addEventListener('keydown', e => {
+  const now = Math.ceil(timeLeft() / MINUTE);
+  const next = { ArrowUp: now + 1, ArrowRight: now + 1, ArrowDown: now - 1, ArrowLeft: now - 1,
+                 PageUp: now + 5, PageDown: now - 5, Home: 0, End: 60 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  show(next);
+  start();
+});
+
+/* ---------- Mute ---------- */
+$('sound').onclick = () => {
+  soundEnabled = !soundEnabled;
+  store.set('sound', soundEnabled ? 'on' : 'off');
+  renderSound();
+  unlockAudio();
+  playChime();              // turning sound on doubles as a preview
+};
+function renderSound() {
+  $('sound').setAttribute('aria-pressed', soundEnabled);
+  $('soundOn').toggleAttribute('hidden', !soundEnabled);
+  $('soundOff').toggleAttribute('hidden', soundEnabled);
+}
+
+/* ---------- Clock face ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+for (let m = 0; m < 60; m++) {
+  const a = m * 6 * Math.PI / 180, x = Math.sin(a), y = -Math.cos(a), major = m % 5 === 0;
+  const line = document.createElementNS(NS, 'line');
+  const from = major ? 37 : 39;
+  for (const [k, v] of Object.entries({ x1: x * from, y1: y * from, x2: x * 43, y2: y * 43 })) line.setAttribute(k, v);
+  if (major) {
+    line.setAttribute('class', 'major');
+    const text = document.createElementNS(NS, 'text');
+    text.setAttribute('x', x * 51);
+    text.setAttribute('y', y * 51);
+    text.textContent = m;
+    $('ticks').append(text);
+  }
+  $('ticks').append(line);
+}
+
+/* ---------- Go ---------- */
+renderSound();
+render();
+document.addEventListener('visibilitychange', () => { tick(); updateWakeLock(); });
+
+// Ticking from a worker keeps the chime on time when the tab is in the background,
+// where browsers slow down normal timers.
+try {
+  const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 200)'], { type: 'text/javascript' }));
+  const worker = new Worker(url);
+  worker.onmessage = tick;
+  worker.onerror = () => setInterval(tick, 200);
+} catch { setInterval(tick, 200); }
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
