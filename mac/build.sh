@@ -1,13 +1,20 @@
 #!/bin/bash
-# Builds "mac/build/Countdown Timer.app" for this Mac. Needs Xcode or its command line tools.
+# Builds "mac/build/Countdown Timer.app" for Apple and Intel Macs. Needs Xcode or its command line tools.
 set -euo pipefail
+pids=()
 cd "$(dirname "$0")"
 
 APP="build/Countdown Timer.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/icon.iconset
 
-xcrun swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" "${SOURCE:-main.swift}" -o "$APP/Contents/MacOS/CountdownTimer"
+for arch in arm64 x86_64; do
+  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" main.swift -o "build/$arch" &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+lipo -create build/arm64 build/x86_64 -output "$APP/Contents/MacOS/CountdownTimer"
+rm build/arm64 build/x86_64
 cp ../index.html "$APP/Contents/Resources/"
 
 # Mac icons have a clear margin around them; widening the viewBox adds it.
