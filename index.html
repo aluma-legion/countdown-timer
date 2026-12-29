@@ -39,7 +39,7 @@
   button { font: inherit; color: inherit; border: 0; background: #fff; cursor: pointer; }
   :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
-  .knob { fill: #fff; filter: drop-shadow(0 .5px 1.5px rgb(61 59 87 / .25)); }
+  .knob { fill: #fff; }
 
   .mute { position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
   .mute svg { width: 22px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -60,6 +60,13 @@
          aria-label="Minutes" aria-valuemin="0" aria-valuemax="60">
       <path class="disc" id="disc"/>
       <g class="ticks" id="ticks"></g>
+      <!-- The knob's shadow is a gradient because Safari ignores CSS shadows inside an SVG. -->
+      <radialGradient id="shadow">
+        <stop offset=".72" stop-color="#3d3b57" stop-opacity=".3"/>
+        <stop offset=".84" stop-color="#3d3b57" stop-opacity=".1"/>
+        <stop offset="1" stop-color="#3d3b57" stop-opacity="0"/>
+      </radialGradient>
+      <circle cy=".6" r="16" fill="url(#shadow)"/>
       <circle class="knob" r="12"/>
     </svg>
   </main>
@@ -113,6 +120,7 @@ async function playChime() {
 /* ---------- Keep the screen on while running ---------- */
 let wakeLock = null;
 async function updateWakeLock() {
+  window.webkit?.messageHandlers?.running?.postMessage(!!endAt);   // lets the Mac app stay awake
   if (endAt && !wakeLock && document.visibilityState === 'visible') {
     try {
       const lock = await navigator.wakeLock.request('screen');
