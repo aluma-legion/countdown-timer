@@ -22,7 +22,13 @@ You can also set it from the keyboard: the arrow keys change the time by 1 minut
 
 ### Mac
 
-Needs macOS 14 or later, on an Apple or Intel Mac. To build it, you need Xcode or its command line tools:
+Needs macOS 14 or later, on an Apple or Intel Mac.
+
+1. Download [Countdown-Timer-mac.zip](https://github.com/aluma-legion/countdown-timer/releases/latest/download/Countdown-Timer-mac.zip) and unzip it.
+2. Drag **Countdown Timer** into your Applications folder and open it.
+3. The first time, macOS says it can't verify the app, because it isn't signed with an Apple developer account. Close that message, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+To build it yourself, you need Xcode or its command line tools:
 
 ```bash
 ./mac/build.sh
@@ -32,18 +38,22 @@ Needs macOS 14 or later, on an Apple or Intel Mac. To build it, you need Xcode o
 open "mac/build/Countdown Timer.app"
 ```
 
-There's also a ready-made app on the [releases page](https://github.com/aluma-legion/countdown-timer/releases/latest). Version 1.1 is older than the video: its dial turns the other way, with white as the time remaining. Build from source for the version shown here.
-
 ### Windows
 
-Needs Windows 10 or 11. There's nothing to install first, because the build uses the compiler that comes with Windows:
+Needs Windows 10 or 11.
+
+1. Download [Countdown-Timer-windows.zip](https://github.com/aluma-legion/countdown-timer/releases/latest/download/Countdown-Timer-windows.zip) and extract it to a folder you'll keep.
+2. Open **Countdown Timer**.
+3. Windows may warn that it doesn't recognize the app, because it isn't signed. Click **More info**, then **Run anyway**.
+
+When time's up, the Windows timer shakes. To get the gentle bounce instead, turn off **Shake When Time's Up** in the right-click menu.
+
+To build it yourself, there's nothing to install, because the build uses the compiler that comes with Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 & "windows\build\Countdown Timer.exe"
 ```
-
-On Windows, the timer shakes when time's up. To get the gentle bounce instead, turn off **Shake When Time's Up** in the right-click menu.
 
 ### Browser
 
