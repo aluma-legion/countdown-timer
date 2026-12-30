@@ -26,6 +26,12 @@ let soundReporter = """
 final class WidgetWindow: NSWindow {
     override var canBecomeKey: Bool { true }    // frameless windows refuse the keyboard by default
     override var canBecomeMain: Bool { true }
+
+    // macOS holds windows below the menu bar, which blocks the way to a display above.
+    var isDragging = false
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        isDragging ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
 }
 
 final class DialView: WKWebView {
@@ -40,7 +46,21 @@ final class DialView: WKWebView {
         let size = bounds.width - margin * 2
         let fromCenter = hypot(p.x - bounds.midX, y - margin - size / 2)
         let onCase = y < margin + size && fromCenter > size * 0.46
-        if onCase { window?.performDrag(with: event) } else { super.mouseDown(with: event) }
+        if onCase { dragWindow() } else { super.mouseDown(with: event) }
+    }
+
+    // Moves the window by hand, since performDrag stops at the menu bar.
+    private func dragWindow() {
+        guard let window = window as? WidgetWindow else { return }
+        window.isDragging = true
+        defer { window.isDragging = false }
+        let start = NSEvent.mouseLocation, origin = window.frame.origin
+        window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration,
+                           mode: .eventTracking) { event, stop in
+            let mouse = NSEvent.mouseLocation
+            window.setFrameOrigin(NSPoint(x: origin.x + mouse.x - start.x, y: origin.y + mouse.y - start.y))
+            if event?.type == .leftMouseUp { stop.pointee = true }
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
