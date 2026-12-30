@@ -20,7 +20,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using Path = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("Countdown Timer")]
 [assembly: AssemblyVersion("1.1.0.0")]
@@ -74,12 +73,10 @@ static class Settings
 sealed class Widget
 {
     const double Margin = 16;       // room around the dial for its shadow
-    const double MuteSpace = 40;    // strip under the dial for the mute button
 
     public readonly Window Window;
     readonly Grid timer;
     readonly Border dialCase;
-    readonly Path soundOn, soundOff;
     readonly ScaleTransform bob;
     readonly RotateTransform shake;
     readonly Dial dial = new Dial();
@@ -105,8 +102,6 @@ sealed class Widget
         dialCase = (Border)Window.FindName("Case");
         bob = (ScaleTransform)Window.FindName("Bob");
         shake = (RotateTransform)Window.FindName("Shake");
-        soundOn = (Path)Window.FindName("SoundOn");
-        soundOff = (Path)Window.FindName("SoundOff");
         timer.Children.Add(dial);
         timer.ContextMenu = OptionsMenu();
 
@@ -117,23 +112,12 @@ sealed class Widget
         dial.KeyDown += KeyPressed;
         dial.SetMinutes = SetMinutes;
 
-        var sound = (Button)Window.FindName("Sound");
-        System.Windows.Automation.AutomationProperties.SetName(sound, "Sound");
-        sound.Click += (s, e) =>
-        {
-            soundEnabled = !soundEnabled;
-            Settings.Set("sound", soundEnabled ? 1 : 0);
-            ShowSound();
-            if (soundEnabled) chime.Play(); else chime.Stop();      // turning sound on doubles as a preview
-        };
-
         Window.SourceInitialized += (s, e) => PlaceWindow();
         Window.Loaded += (s, e) => dial.Focus();
         Window.Closing += (s, e) => { SavePosition(); KeepAwake(false); };
         ticker.Tick += (s, e) => Tick();
 
         ApplySize();
-        ShowSound();
         Render();
     }
 
@@ -195,12 +179,6 @@ sealed class Widget
     void StopShaking() { shake.BeginAnimation(RotateTransform.AngleProperty, null); }
 
     void Render() { dial.Minutes = MinutesLeft; }
-
-    void ShowSound()
-    {
-        soundOn.Visibility = soundEnabled ? Visibility.Visible : Visibility.Hidden;
-        soundOff.Visibility = soundEnabled ? Visibility.Hidden : Visibility.Visible;
-    }
 
     // ---------- Dial: twist to set, let go to start ----------
 
@@ -272,7 +250,7 @@ sealed class Widget
         dialCase.CornerRadius = new CornerRadius(size * .22);
         dial.Margin = new Thickness(size * .05);
         Window.Width = size + Margin * 2;
-        Window.Height = size + Margin * 2 + MuteSpace;
+        Window.Height = size + Margin * 2;
     }
 
     void PlaceWindow()
@@ -359,6 +337,12 @@ sealed class Widget
             floats = !floats;
             Settings.Set("floats", floats ? 1 : 0);
             ApplyLevel();
+        });
+        add("Sound", () => soundEnabled, () =>
+        {
+            soundEnabled = !soundEnabled;
+            Settings.Set("sound", soundEnabled ? 1 : 0);
+            if (soundEnabled) chime.Play(); else chime.Stop();      // turning it on doubles as a preview
         });
         add("Shake When Time's Up", () => shakes, () =>
         {

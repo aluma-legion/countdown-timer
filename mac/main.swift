@@ -4,7 +4,6 @@ import ServiceManagement
 import WebKit
 
 let margin: CGFloat = 16        // room around the dial for its shadow
-let muteSpace: CGFloat = 40     // strip under the dial for the mute button
 let sizes: [(name: String, points: CGFloat)] = [("Small", 180), ("Medium", 260), ("Large", 380)]
 
 // The page's own layout is for a full browser window; these rules fit it to the widget.
@@ -12,8 +11,16 @@ let widgetCSS = """
 html, body { overflow: hidden; background: transparent !important; }
 body { display: block !important; padding: \(Int(margin))px !important; --size: calc(100vw - \(Int(margin * 2))px) !important; }
 .timer { box-shadow: 0 3px 12px rgb(0 0 0 / .22); cursor: move; }
-.mute { width: 32px !important; height: 32px !important; bottom: 10px !important; box-shadow: 0 1px 5px rgb(0 0 0 / .22); }
-.mute svg { width: 17px !important; }
+.mute { display: none !important; }
+"""
+
+// The page owns the sound setting; this tells the menu what it is.
+let soundReporter = """
+{
+  const report = () => webkit.messageHandlers.sound.postMessage(soundEnabled);
+  document.getElementById('sound').addEventListener('click', report);
+  report();
+}
 """
 
 final class WidgetWindow: NSWindow {
@@ -45,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
     private var window: WidgetWindow!
     private var web: DialView!
     private var activity: NSObjectProtocol?
+    private var soundEnabled = true
     private let defaults = UserDefaults.standard
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,9 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
         config.preferences.inactiveSchedulingPolicy = .none     // keep counting while covered
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "running")
+        config.userContentController.add(self, name: "sound")
         config.userContentController.addUserScript(WKUserScript(
             source: "document.head.append(Object.assign(document.createElement('style'), { textContent: `\(widgetCSS)` }))",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(
+            source: soundReporter, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         window = WidgetWindow(contentRect: NSRect(origin: .zero, size: windowSize()),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -87,9 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
         return false
     }
 
-    // While counting, keep the Mac and its display awake so the dial shows and the chime is on time.
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        let running = message.body as? Bool ?? false
+        let on = message.body as? Bool ?? false
+        if message.name == "sound" { soundEnabled = on } else { keepAwake(on) }
+    }
+
+    // While counting, keep the Mac and its display awake so the dial shows and the chime is on time.
+    private func keepAwake(_ running: Bool) {
         if running, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Timer running")
@@ -103,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
 
     private func windowSize() -> NSSize {
         let size = defaults.double(forKey: "size") + margin * 2
-        return NSSize(width: size, height: size + muteSpace)
+        return NSSize(width: size, height: size)
     }
 
     private func resize() {
@@ -134,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
         let menu = NSMenu(title: "Timer")
         menu.delegate = self
         menu.addItem(item("Float Above Other Windows", #selector(toggleFloat)))
+        menu.addItem(item("Sound", #selector(toggleSound)))
         menu.addItem(.separator())
         for size in sizes {
             let entry = item(size.name, #selector(pickSize))
@@ -165,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
         for item in menu.items {
             switch item.action {
             case #selector(toggleFloat): item.state = defaults.bool(forKey: "floats") ? .on : .off
+            case #selector(toggleSound): item.state = soundEnabled ? .on : .off
             case #selector(pickSize): item.state = item.representedObject as? Double == defaults.double(forKey: "size") ? .on : .off
             case #selector(toggleLogin): item.state = SMAppService.mainApp.status == .enabled ? .on : .off
             default: break
@@ -176,6 +193,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScri
         defaults.set(!defaults.bool(forKey: "floats"), forKey: "floats")
         applyLevel()
         window.orderFront(nil)
+    }
+
+    @objc private func toggleSound() {
+        web.evaluateJavaScript("document.getElementById('sound').click()")     // turning sound on doubles as a preview
     }
 
     @objc private func pickSize(_ sender: NSMenuItem) {
