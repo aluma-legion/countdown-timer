@@ -203,10 +203,10 @@ sealed class Widget
     {
         double x = p.X - dial.ActualWidth / 2, y = dial.ActualHeight / 2 - p.Y;
         if (new Vector(x, y).Length < dial.ActualWidth * .1) return;    // too close to the center for a reliable angle
-        var minutes = (Math.Atan2(x, y) / (2 * Math.PI) * 60 + 60) % 60;
+        var minutes = (Math.Atan2(-x, y) / (2 * Math.PI) * 60 + 60) % 60;
         if (!dragTotal.HasValue)
         {
-            // Starting just left of the top means a full hour; just right of it means zero.
+            // Starting just right of the top means a full hour; just left of it means zero.
             dragTotal = minutes > 59.5 ? 60 : minutes;
         }
         else
@@ -414,7 +414,7 @@ sealed class Dial : FrameworkElement
         {
             for (var m = 0; m < 60; m++)
             {
-                double a = m * 6 * Math.PI / 180, x = Math.Sin(a), y = -Math.Cos(a);
+                double a = m * 6 * Math.PI / 180, x = -Math.Sin(a), y = -Math.Cos(a);
                 var major = m % 5 == 0;
                 double from = major ? 37 : 39;
                 dc.DrawLine(major ? thick : thin, new Point(x * from, y * from), new Point(x * 43, y * 43));
@@ -430,9 +430,9 @@ sealed class Dial : FrameworkElement
         return ticks;
     }
 
-    static Geometry Wedge(double fraction)
+    static Geometry Wedge(double fraction)      // runs counterclockwise from the top, so it shrinks clockwise
     {
-        const double R = 38.6;      // slightly past the colored disc, so no thin rim shows around the slice
+        const double R = 38;
         if (fraction <= 0) return Geometry.Empty;
         if (fraction >= 1) return new EllipseGeometry(new Point(), R, R);
         var a = fraction * 2 * Math.PI;
@@ -441,7 +441,7 @@ sealed class Dial : FrameworkElement
         {
             g.BeginFigure(new Point(), true, true);
             g.LineTo(new Point(0, -R), false, false);
-            g.ArcTo(new Point(R * Math.Sin(a), -R * Math.Cos(a)), new Size(R, R), 0, fraction > .5, SweepDirection.Clockwise, false, false);
+            g.ArcTo(new Point(-R * Math.Sin(a), -R * Math.Cos(a)), new Size(R, R), 0, fraction > .5, SweepDirection.Counterclockwise, false, false);
         }
         return wedge;
     }
@@ -451,8 +451,7 @@ sealed class Dial : FrameworkElement
         var width = ActualWidth;
         dc.DrawRoundedRectangle(Brushes.White, null, new Rect(0, 0, width, width), width * .19, width * .19);
         dc.PushTransform(new MatrixTransform(width / 120, 0, 0, width / 120, width / 2, width / 2));
-        dc.DrawEllipse(Disc, null, new Point(), 38, 38);
-        dc.DrawGeometry(Brushes.White, null, Wedge(minutes / 60));
+        dc.DrawGeometry(Disc, null, Wedge(minutes / 60));
         dc.DrawDrawing(Ticks);
         dc.DrawEllipse(KnobShadow, null, new Point(0, .6), 16, 16);
         dc.DrawEllipse(Brushes.White, null, new Point(), 12, 12);

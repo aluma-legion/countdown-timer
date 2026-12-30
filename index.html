@@ -31,8 +31,7 @@
   .dial { display: block; width: 100%; height: 100%; border-radius: 19%; background: #fff; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .dial:active { cursor: grabbing; }
   .dial:focus:not(:focus-visible) { outline: none; }
-  .elapsed { fill: var(--disc); }
-  .remaining { fill: #fff; }
+  .remaining { fill: var(--disc); }
   .ticks line { stroke: var(--ink); stroke-width: .7; stroke-linecap: round; }
   .ticks .major { stroke-width: 1.5; }
   .ticks text { fill: var(--ink); font-size: 9.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
@@ -59,7 +58,6 @@
   <main class="timer">
     <svg class="dial" id="dial" viewBox="-60 -60 120 120" tabindex="0" role="slider"
          aria-label="Minutes" aria-valuemin="0" aria-valuemax="60">
-      <circle class="elapsed" r="38"/>
       <path class="remaining" id="remaining"/>
       <g class="ticks" id="ticks"></g>
       <!-- The knob's shadow is a gradient because Safari ignores CSS shadows inside an SVG. -->
@@ -166,12 +164,12 @@ function tick() {
   if (timeLeft() <= 0) finish(); else render();
 }
 
-function wedge(fraction) {
-  const R = 38.6;           // slightly past the colored disc, so no thin rim shows around the slice
+function wedge(fraction) {  // runs counterclockwise from the top, so it shrinks clockwise
+  const R = 38;
   if (fraction <= 0) return '';
   if (fraction >= 1) return `M0 ${-R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0 ${-R}Z`;
   const a = fraction * 2 * Math.PI;
-  return `M0 0V${-R}A${R} ${R} 0 ${fraction > 0.5 ? 1 : 0} 1 ${R * Math.sin(a)} ${-R * Math.cos(a)}Z`;
+  return `M0 0V${-R}A${R} ${R} 0 ${fraction > 0.5 ? 1 : 0} 0 ${-R * Math.sin(a)} ${-R * Math.cos(a)}Z`;
 }
 
 function render() {
@@ -187,7 +185,7 @@ function pointAt(e) {
   const r = $('dial').getBoundingClientRect();
   const x = e.clientX - r.left - r.width / 2, y = r.top + r.height / 2 - e.clientY;
   return {
-    minutes: ((Math.atan2(x, y) / (2 * Math.PI)) * 60 + 60) % 60,
+    minutes: ((Math.atan2(-x, y) / (2 * Math.PI)) * 60 + 60) % 60,
     onKnob: Math.hypot(x, y) < r.width * 0.1,   // too close to the center for a reliable angle
   };
 }
@@ -196,7 +194,7 @@ function turn(e) {
   const { minutes, onKnob } = pointAt(e);
   if (onKnob) return;
   if (drag.total === undefined) {
-    // Starting just left of the top means a full hour; just right of it means zero.
+    // Starting just right of the top means a full hour; just left of it means zero.
     drag.total = minutes > 59.5 ? 60 : minutes;
   } else {
     let delta = minutes - drag.last;
@@ -249,7 +247,7 @@ function renderSound() {
 /* ---------- Clock face ---------- */
 const NS = 'http://www.w3.org/2000/svg';
 for (let m = 0; m < 60; m++) {
-  const a = m * 6 * Math.PI / 180, x = Math.sin(a), y = -Math.cos(a), major = m % 5 === 0;
+  const a = m * 6 * Math.PI / 180, x = -Math.sin(a), y = -Math.cos(a), major = m % 5 === 0;
   const line = document.createElementNS(NS, 'line');
   const from = major ? 37 : 39;
   for (const [k, v] of Object.entries({ x1: x * from, y1: y * from, x2: x * 43, y2: y * 43 })) line.setAttribute(k, v);
